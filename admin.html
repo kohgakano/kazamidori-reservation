@@ -275,6 +275,7 @@
     </div>
     <div id="settingsTabRecurring" style="display:none">
       <div style="font-size:12px;color:var(--sub);margin-bottom:10px;line-height:1.6">コード「定期」で受付した人の、毎週の受付です。毎月1日の朝に、その月の分がまとめて作られます。停止すると、明日以降の分も取り消されます。</div>
+      <button id="recurGenBtn" onclick="generateRecurringNow()" style="width:100%;margin-bottom:12px;background:#fff;color:var(--teal);border:1.5px solid var(--teal);border-radius:8px;padding:10px;font-size:13px;font-weight:700;cursor:pointer;font-family:var(--font)">🔄 今月分の足りない受付を、今すぐ作成する</button>
       <div id="recurringList"><div class="loading"><div class="spinner"></div> 読み込み中…</div></div>
     </div>
     <div id="settingsTabLimits" style="display:none">
@@ -1239,6 +1240,18 @@ async function loadCancelStats() {
 // ============================================================
 // 毎週の受付
 // ============================================================
+async function generateRecurringNow() {
+  const btn = document.getElementById('recurGenBtn');
+  if (!confirm('今日以降の、足りない毎週の受付を作成します。すでにある分は作り直しません。よろしいですか？')) return;
+  btn.disabled = true; btn.textContent = '作成中…';
+  try {
+    const res  = await fetch(`${GAS_URL}?action=adminGenerateRecurring&userId=${userId}`);
+    const data = await res.json();
+    if (data.success) { showToast(`✅ ${data.created}件を作成しました${data.skipped ? `（休みなどで作らなかった日：${data.skipped}件）` : ''}`); await loadRecurringList(); loadAndRender('keep', true); }
+    else showToast('⚠️ ' + (data.message || '作成に失敗しました'));
+  } catch(e) { showToast('⚠️ 通信エラーが発生しました'); }
+  btn.disabled = false; btn.textContent = '🔄 今月分の足りない受付を、今すぐ作成する';
+}
 async function loadRecurringList() {
   const box = document.getElementById('recurringList');
   box.innerHTML = '<div class="loading"><div class="spinner"></div> 読み込み中…</div>';
