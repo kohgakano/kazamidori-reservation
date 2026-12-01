@@ -340,7 +340,7 @@
     <div class="confirm-list" id="confirmList"></div>
 
     <div class="recur-note" id="recurNote" style="display:none">
-      🔁 この曜日・時間で<b>毎週</b>受付します。月末に「来月も続けますか？」をお送りします（何もしなければ継続）。
+      🔁 この曜日・時間で<b>毎週</b>受付します。毎月20日ごろに「来月も続けますか？」をお送りします（何もしなければ継続）。
     </div>
     <div class="wait-note" id="waitNote" style="display:none">
       ⏳ 一般受付の上限に達しています。<b>待ち受付</b>しますか？
@@ -894,7 +894,7 @@ function onPromoInput() {
     hint.innerHTML = '<span class="promo-ok">✅ 酸素ルーム用のコードです（施術内容で「酸素ルーム」を選ぶと、毎週の曜日と時間を選べます）</span>';
     promoValid = true;
   } else if (val === RECURRING_CODE) {
-    hint.innerHTML = '<span class="promo-ok">✅ 毎週用のコードです（次の画面で曜日と時間を選びます。月末に継続確認が届きます）</span>';
+    hint.innerHTML = '<span class="promo-ok">✅ 毎週用のコードです（次の画面で曜日と時間を選びます。毎月20日ごろに継続確認が届きます）</span>';
     promoValid = true;
   } else if (val === ADVANCE_CODE_BIRD) {
     hint.innerHTML = '<span class="promo-ok">✅ 事前受付のコードです（今日から9日先まで。一般閉の枠でも受付できます。3件まで）</span>';
@@ -1040,7 +1040,7 @@ function showDone({ date, time, name, menuLabel, comment, isWait, isRecurring, r
   document.getElementById('doneTitle').textContent = isWait ? '待ち受付を承りました' : (recurWd !== undefined ? '毎週受付を登録しました' : (date && date !== formatDate(new Date()) ? '受付完了！' : '当日受付完了！'));
   document.getElementById('doneNote').textContent  = isWait
     ? '一般受付の上限に達しているため、待ち受付として承りました。'
-    : (isRecurring ? '毎週この曜日・時間で継続します。月末に継続確認をお送りします。登録内容はLINEのトークに返信されます。' : '受付内容はLINEのトークにも返信されます。');
+    : (isRecurring ? '毎週この曜日・時間で継続します。毎月20日ごろに継続確認をお送りします。登録内容はLINEのトークに返信されます。' : '受付内容はLINEのトークにも返信されます。');
   const d = date ? new Date(date + 'T00:00:00') : null;
   const dateRow = recurWd !== undefined
     ? `<p>🔁 <span>毎週${DAY_NAMES[recurWd]}曜日</span></p>`
