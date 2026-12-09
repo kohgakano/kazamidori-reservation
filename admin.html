@@ -381,6 +381,9 @@
     <div style="font-size:12px;font-weight:700;margin-bottom:4px">人数（上限）</div>
     <input type="number" id="slotEditLimit" min="0" max="10" style="width:100%;padding:10px;border:1.5px solid var(--border);border-radius:8px;font-family:var(--font);font-size:15px;margin-bottom:12px">
     </div>
+    <div style="font-size:12px;font-weight:700;margin-bottom:4px">最大件数（予約＋待ちの合計）</div>
+    <input type="number" id="slotEditMax" min="1" max="20" style="width:100%;padding:10px;border:1.5px solid var(--border);border-radius:8px;font-family:var(--font);font-size:15px;margin-bottom:4px">
+    <div id="slotEditMaxHint" style="font-size:11px;color:var(--sub);margin-bottom:12px;line-height:1.6"></div>
     <div style="font-size:12px;font-weight:700;margin-bottom:4px">受付コード</div>
     <select id="slotEditCode" style="width:100%;padding:10px;border:1.5px solid var(--border);border-radius:8px;font-family:var(--font);font-size:15px;margin-bottom:16px">
       <option value="0">通常受付</option><option value="1">満枠（即＋待ち可）</option><option value="2">一般閉（即のみ可）</option><option value="4">事故のみ（事故コードだけ可）</option><option value="3">全閉（すべて停止）</option>
@@ -450,6 +453,8 @@ let adminSelectedDate  = null;
 let adminSelectedTime  = null;
 let settingsClosedDays = [];
 let slotLimits         = {};
+let slotMaxes          = {};   // 曜日×時間の最大件数（予約＋待ち） {時間:{曜日:件数}}。未設定は標準
+let maxDefault         = 4;    // 標準の最大件数
 let slotCodes          = {};   // 曜日×時間の標準コード {時間:{曜日:0|2|3}}
 
 // ログインが必要なとき・失敗したときの画面（PCのブラウザでも、ここから入り直せる）
@@ -623,6 +628,10 @@ async function loadAndRender(scrollMode, silent) {
     allAccidentOnly  = data.accidentOnly || {};
     allDateRules     = data.dateRules || {};
     allEffCodes      = data.effCodes || {};
+    allMaxEff        = data.maxEff || {};
+    allMaxRules      = data.maxRules || {};
+    if (data.maxWeekly) slotMaxes = data.maxWeekly;
+    if (data.maxDefault) maxDefault = Number(data.maxDefault);
   } catch(e) {
     if (silent) return;                // 自動更新の失敗では、今の表示をそのまま残す
     allSlots = generateDummySlots(dates);
@@ -806,6 +815,7 @@ function renderDay(date) {
         <div class="tl-cols">
           <div class="tl-col">
             ${isGC(ds, time) ? '<div style="color:#e67e22;font-size:11px;font-weight:700">🟠 一般閉（即のみ受付）</div>' : ''}${isAO(ds, time) ? '<div style="color:#c0392b;font-size:11px;font-weight:700">🔴 事故のみ（事故コードだけ受付）' + (allDateRules[ds]?.[time] ? '（この日のみ）' : '') + '</div>' : ''}
+            ${(allMaxEff[ds]?.[time] ?? maxDefault) !== maxDefault ? `<div style="color:#8e44ad;font-size:${focus ? 16 : 11}px;font-weight:700">📈 最大${allMaxEff[ds][time]}件${allMaxRules[ds]?.[time] !== undefined ? '（この日のみ）' : ''}</div>` : ''}
             ${txCol}
           </div>
           <div class="tl-col">${trCol}</div>
@@ -1487,13 +1497,35 @@ function setSlotEditMode(m) {
   const hasReset = !!sel.querySelector('option[value="reset"]');
   if (m === 'day' && !hasReset) sel.insertAdjacentHTML('afterbegin', '<option value="reset">毎週の設定に戻す（この日の設定を解除）</option>');
   if (m !== 'day' && hasReset) sel.querySelector('option[value="reset"]').remove();
-  if (m === 'day') sel.value = String(Number(allEffCodes[slotEditDate]?.[slotEditTime] ?? 0));
-  else fillSlotEdit();
+  if (m === 'day') {
+    sel.value = String(Number(allEffCodes[slotEditDate]?.[slotEditTime] ?? 0));
+    fillSlotMax();
+  } else fillSlotEdit();
+}
+// 最大件数の欄（この日だけ／毎週）
+function fillSlotMax() {
+  const inp = document.getElementById('slotEditMax'), hint = document.getElementById('slotEditMaxHint');
+  if (slotEditMode === 'day') {
+    const eff = allMaxEff[slotEditDate]?.[slotEditTime] ?? maxDefault;
+    inp.value = eff;
+    inp.dataset.init = String(eff);
+    const ov = allMaxRules[slotEditDate]?.[slotEditTime];
+    hint.innerHTML = ov !== undefined
+      ? `この日だけ <b>${ov}件</b> に設定中です。毎週の設定に戻すには、下の「毎週の設定に戻す」を選んで保存してください。`
+      : `いまは <b>${eff}件</b> です。変えると、<b>この日のこの時間だけ</b>変わります（毎週の設定は変わりません）。`;
+  } else {
+    const day = document.getElementById('slotEditDay').value;
+    const w = slotMaxes[slotEditTime]?.[day];
+    inp.value = (w !== undefined && w !== '') ? w : '';
+    inp.placeholder = '標準（' + maxDefault + '件）';
+    hint.textContent = '空欄にすると、標準（' + maxDefault + '件）です。予約と待ちの合計がこの件数になると、一般・待ちは受付できなくなります（即・事故のコードは超えて受付できます）。';
+  }
 }
 function fillSlotEdit() {
   const day = document.getElementById('slotEditDay').value;
   document.getElementById('slotEditLimit').value = slotLimits[slotEditTime]?.[day] ?? 0;
   document.getElementById('slotEditCode').value  = String(Number(slotCodes[slotEditTime]?.[day] ?? 0));
+  fillSlotMax();
 }
 async function clearDateRule() {
   try {
@@ -1508,8 +1540,17 @@ async function saveSlotEdit() {
   if (slotEditMode === 'day') {
     const raw = document.getElementById('slotEditCode').value;
     const isReset = raw === 'reset';
+    const maxIn = document.getElementById('slotEditMax');
+    const maxRaw = maxIn.value.trim();
+    if (maxRaw !== '' && !(Number(maxRaw) >= 1 && Number(maxRaw) <= 20)) { showToast('最大件数は1〜20で入れてください'); return; }
+    const maxChanged = isReset ? (allMaxRules[slotEditDate]?.[slotEditTime] !== undefined) : (maxRaw !== (maxIn.dataset.init || ''));
     const btn = document.getElementById('slotEditSave'); btn.disabled = true; btn.textContent = '保存中…';
     try {
+      if (maxChanged) {   // 最大件数（この日だけ）。空欄・毎週に戻すときは、この日の設定を外す
+        const mv = isReset ? '' : maxRaw;
+        const mr = await (await fetch(`${GAS_URL}?action=adminSetDateMax&userId=${userId}&date=${slotEditDate}&time=${slotEditTime}&value=${encodeURIComponent(mv)}`)).json();
+        if (!mr.success) { showToast('⚠️ ' + (mr.message || '最大件数を保存できませんでした')); btn.disabled = false; btn.textContent = '保存する'; return; }
+      }
       const url  = isReset
         ? `${GAS_URL}?action=adminClearDateRule&userId=${userId}&date=${slotEditDate}&time=${slotEditTime}`
         : `${GAS_URL}?action=adminSetDateCode&userId=${userId}&date=${slotEditDate}&time=${slotEditTime}&code=${Number(raw)}`;
@@ -1525,6 +1566,8 @@ async function saveSlotEdit() {
   const limit = Number(document.getElementById('slotEditLimit').value);
   const code  = Number(document.getElementById('slotEditCode').value);
   if (!(limit >= 0 && limit <= 10)) { showToast('人数は0〜10で入れてください'); return; }
+  const maxRawW = document.getElementById('slotEditMax').value.trim();
+  if (maxRawW !== '' && !(Number(maxRawW) >= 1 && Number(maxRawW) <= 20)) { showToast('最大件数は1〜20で入れてください'); return; }
   const times = Object.keys(slotLimits).sort();
   const newLimits = {}, newCodes = {};
   times.forEach(t => { newLimits[t] = Number(slotLimits[t]?.[day] ?? 0); newCodes[t] = Number(slotCodes[t]?.[day] ?? 0); });
@@ -1535,6 +1578,13 @@ async function saveSlotEdit() {
     const res  = await fetch(`${GAS_URL}?${params.toString()}`);
     const data = await res.json();
     if (data.success) {
+      const prevMax = slotMaxes[slotEditTime]?.[day];
+      if (String(prevMax ?? '') !== maxRawW) {   // 最大件数（毎週）
+        const mr = await (await fetch(`${GAS_URL}?action=adminSetMaxWeekly&userId=${userId}&day=${day}&time=${slotEditTime}&value=${encodeURIComponent(maxRawW)}`)).json();
+        if (!mr.success) { showToast('⚠️ ' + (mr.message || '最大件数を保存できませんでした')); btn.disabled = false; btn.textContent = '保存する'; return; }
+        if (!slotMaxes[slotEditTime]) slotMaxes[slotEditTime] = {};
+        if (maxRawW === '') delete slotMaxes[slotEditTime][day]; else slotMaxes[slotEditTime][day] = Number(maxRawW);
+      }
       if (!slotLimits[slotEditTime]) slotLimits[slotEditTime] = {};
       if (!slotCodes[slotEditTime])  slotCodes[slotEditTime]  = {};
       slotLimits[slotEditTime][day] = limit; slotCodes[slotEditTime][day] = code;
@@ -1553,6 +1603,8 @@ async function loadLimitSettings() {
     if (data.limits) {
       slotLimits = data.limits;
       slotCodes  = data.codes || {};
+      slotMaxes  = data.maxes || {};
+      if (data.maxDefault) maxDefault = Number(data.maxDefault);
       renderLimitInputs();
     } else {
       showToast('⚠️ 上限設定の読み込みに失敗しました');
@@ -1637,6 +1689,8 @@ function formatDateJapanese(d) {
 }
 // 実際の受付（目印の休業日・受付終了などを除く）
 let allEffCodes = {};    // その日・その時間に効いている受付コード { 日付: { 時間: 0〜4 } }
+let allMaxEff = {};      // その日・その時間に効いている最大件数 { 日付: { 時間: 件数 } }
+let allMaxRules = {};    // その日だけの最大件数 { 日付: { 時間: 件数 } }
 let allDateRules = {};   // その日だけの設定 { 日付: { 時間: closed|generalclosed|accidentonly } }
 const DATE_RULE_LABEL = { closed: '受付終了', generalclosed: '一般閉', accidentonly: '事故のみ', codeover: '受付コードの変更' };
 function isAO(ds, time) { return (allAccidentOnly[ds] || []).includes(time); }
