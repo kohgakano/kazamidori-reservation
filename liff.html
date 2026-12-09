@@ -419,6 +419,7 @@ let fullSlots    = {};  // 満枠（コード1・手動）に設定された時�
 let accidentOnly  = {};   // 事故のみ（事故のコードの人だけ受付）に設定された時間 { 日付: [時間] }
 let generalClosed = {};  // 一般閉（コード2）に設定された時間 { 'yyyy-MM-dd': ['10:00', ...] }
 let closedSlots  = {};   // 受付終了に設定された時間 { 'yyyy-MM-dd': ['10:00', ...] }
+let maxTotalsData = {};  // 枠ごとの最大件数（予約＋待ち） { 'yyyy-MM-dd': { '10:00': 4, ... } }
 let waitingData  = {};   // 待ち受付の件数 { 'yyyy-MM-dd': { '10:00': 1, ... } }
 let slotDefs     = DEFAULT_SLOT_DEFS;
 let maxTotal     = MAX_TOTAL_DEFAULT;
@@ -532,6 +533,7 @@ async function fetchSlots() {
     HOLIDAY_DATES = data.holiday_dates ? String(data.holiday_dates).split(',').map(s => s.trim()).filter(s => s) : [];
     limitsData    = data.limits || {};
     waitingData   = data.waiting || {};
+    maxTotalsData = data.maxTotals || {};
     generalClosed = data.generalClosed || {};
     accidentOnly  = data.accidentOnly || {};
     fullSlots     = data.fullSlots || {};
@@ -694,7 +696,7 @@ function renderTodaySlots(today) {
     // 受付終了に設定された枠は、コードがあっても受付不可
     const isClosedSlot = (closedSlots[today] || []).includes(time);
     const isLimitZero  = limit === 0;                             // 上限0の枠（コードがあれば受付可）
-    const isFullTotal  = total >= maxTotal;                       // 最大件数に到達（コードがあれば受付可）
+    const isFullTotal  = total >= (maxTotalsData[today]?.[time] ?? maxTotal);                       // 最大件数に到達（コードがあれば受付可）
     const manualFull   = (fullSlots[today] || []).includes(time);   // 満枠（コード1）に設定された枠
     const remaining    = manualFull ? 0 : Math.max(0, limit - conf);   // 一般で受けられる残り
 
