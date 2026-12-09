@@ -309,7 +309,7 @@
           <option value="0">日曜</option>
         </select>
       </div>
-      <div style="font-size:12px;color:var(--sub);margin-bottom:8px;line-height:1.6">人数＝一般で受け付ける人数です（コードありは超えて受付できます）。超えた一般の受付は「待ち受付」になります（1枠あたり最大8件）。コード：通常受付／満枠（一般は待ち受付のみ）／一般閉（一般・待ちを停止、事故・即・定期だけ受付）／全閉（すべて停止）。</div>
+      <div style="font-size:12px;color:var(--sub);margin-bottom:8px;line-height:1.6">人数＝一般で受け付ける人数です（コードありは超えて受付できます）。超えた一般の受付は「待ち受付」になります。<b>最大＝予約と待ちを合わせた最大件数</b>です（空欄は標準の<span id="maxDefaultTxt">4</span>件。この件数になると一般・待ちは受付できません）。コード：通常受付／満枠（一般は待ち受付のみ）／一般閉（一般・待ちを停止、事故・即・定期だけ受付）／全閉（すべて停止）。</div>
       <div class="limit-grid" id="limitInputs"></div>
       <button onclick="saveLimitSettings()"
         style="width:100%;background:var(--teal);color:#fff;border:none;border-radius:8px;padding:14px;font-size:15px;font-weight:700;cursor:pointer;font-family:var(--font);margin-top:16px">
@@ -1616,6 +1616,7 @@ async function loadLimitSettings() {
 
 function renderLimitInputs() {
   const day   = document.getElementById('limitDaySelect').value;
+  const mt = document.getElementById('maxDefaultTxt'); if (mt) mt.textContent = maxDefault;
   const times = Object.keys(slotLimits).sort();
   document.getElementById('limitInputs').innerHTML = times.map(time => `
     <div class="limit-item">
@@ -1623,6 +1624,9 @@ function renderLimitInputs() {
       <span style="font-size:11px;color:var(--sub);flex-shrink:0">人数</span>
       <input type="number" min="0" max="10" value="${slotLimits[time]?.[day] ?? 0}"
         id="limit_${time.replace(':','_')}" class="limit-input">
+      <span style="font-size:11px;color:var(--sub);flex-shrink:0">最大</span>
+      <input type="number" min="1" max="20" value="${slotMaxes[time]?.[day] ?? ''}" placeholder="${maxDefault}"
+        id="max_${time.replace(':','_')}" class="limit-input">
       <select id="code_${time.replace(':','_')}" class="limit-input" style="width:auto;flex:1 1 0;min-width:0;max-width:100%;font-size:12px;padding:6px 2px">
         ${[[0,'通常受付'],[1,'満枠（即＋待ち可）'],[2,'一般閉（即のみ可）'],[4,'事故のみ（事故コードだけ可）'],[3,'全閉（すべて停止）']].map(([v,l]) => `<option value="${v}" ${Number(slotCodes[time]?.[day] ?? 0) === v ? 'selected' : ''}>${l}</option>`).join('')}
       </select>
@@ -1640,6 +1644,14 @@ async function saveLimitSettings() {
     const ce = document.getElementById(`code_${time.replace(':','_')}`);
     newCodes[time] = ce ? Number(ce.value) : 0;
   });
+  // 最大件数（毎週）：空欄は標準。1〜20以外は保存しない
+  const newMax = {};
+  for (const time of times) {
+    const me = document.getElementById(`max_${time.replace(':','_')}`);
+    const v = me ? me.value.trim() : '';
+    if (v !== '' && !(Number(v) >= 1 && Number(v) <= 20)) { showToast(`${time} の最大件数は1〜20で入れてください`); return; }
+    newMax[time] = v;
+  }
   try {
     const params = new URLSearchParams({
       action: 'saveSlotLimits', userId,
@@ -1648,6 +1660,14 @@ async function saveLimitSettings() {
     const res  = await fetch(`${GAS_URL}?${params.toString()}`);
     const data = await res.json();
     if (data.success) {
+      // 最大件数：変えた時間だけ保存する
+      const changed = times.filter(t => String(slotMaxes[t]?.[day] ?? '') !== newMax[t]);
+      for (const t of changed) {
+        const mr = await (await fetch(`${GAS_URL}?action=adminSetMaxWeekly&userId=${userId}&day=${day}&time=${t}&value=${encodeURIComponent(newMax[t])}`)).json();
+        if (!mr.success) { showToast('⚠️ ' + t + ' の最大件数を保存できませんでした：' + (mr.message || '')); return; }
+        if (!slotMaxes[t]) slotMaxes[t] = {};
+        if (newMax[t] === '') delete slotMaxes[t][day]; else slotMaxes[t][day] = Number(newMax[t]);
+      }
       times.forEach(time => {
         if (!slotLimits[time]) slotLimits[time] = {};
         slotLimits[time][day] = newLimits[time];
