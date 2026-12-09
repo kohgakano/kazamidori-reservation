@@ -97,6 +97,23 @@
   .booking-card:hover { filter: brightness(1.15); }
   .booking-card .card-name { font-size: 13px; font-weight: 700; }
   .booking-card .card-menu { font-size: 11px; opacity: .85; }
+  /* いまの時間だけ表示（文字を大きく） */
+  .focus-bar { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 2px 10px; flex-wrap:wrap; }
+  .focus-bar .fb-label { font-size:20px; font-weight:800; color:var(--text, #222); }
+  .focus-bar .fb-label small { font-size:15px; font-weight:700; color:var(--sub); margin-left:8px; }
+  .focus-bar button { font-size:16px; font-weight:700; padding:8px 14px; border-radius:8px; border:2px solid var(--teal); background:#fff; color:var(--teal); cursor:pointer; font-family:var(--font); }
+  .day-wrap.focus .timeline-row { min-height:110px; }
+  .day-wrap.focus .tl-time { width:84px; font-size:24px; font-weight:800; color:#222; }
+  .day-wrap.focus .tl-time span { font-size:14px !important; }
+  .day-wrap.focus .tl-colhead { font-size:19px; padding:10px 0; }
+  .day-wrap.focus .tl-col { padding:8px 8px; gap:8px; }
+  .day-wrap.focus .booking-card { padding:10px 12px; }
+  .day-wrap.focus .booking-card .card-name { font-size:24px; line-height:1.3; }
+  .day-wrap.focus .booking-card .card-menu { font-size:18px; opacity:1; }
+  .day-wrap.focus .tl-add { font-size:18px; padding:8px 8px; }
+  .day-wrap.focus .tl-oxhint { font-size:18px; }
+  .day-wrap.focus .tl-content { font-size:18px; }
+  .day-wrap.focus .tl-blocked .tl-content { font-size:18px; }
 
   .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 200; align-items: flex-end; justify-content: center; }
   .modal-overlay.open { display: flex; }
@@ -168,6 +185,7 @@
     <div style="display:flex;align-items:center;gap:6px">
       <button class="nav-btn" onclick="openSymptomList()" style="background:rgba(255,255,255,.2)">🏥 症状</button>
       <button class="nav-btn" onclick="copyDailyReport()" style="background:rgba(255,255,255,.2)">📋 日報</button>
+      <button class="nav-btn" id="btnFocus" onclick="toggleFocus()" style="background:rgba(255,255,255,.2)">📅 1日表示</button>
       <button class="nav-btn" onclick="openEmbed()" style="background:rgba(255,255,255,.2)">📝 日報サイト</button>
       <button class="nav-btn" onclick="openSettings()">⚙️ 設定</button>
       <div class="view-tabs">
@@ -494,6 +512,7 @@ async function init() {
   } catch(e) {}
 
   await loadAndRender('now');
+  if (window.innerWidth >= 900 && !isEmbedOpen()) openEmbed();   // PC（広い画面）では、日報サイトを最初から横に表示する
 }
 
 function switchView(mode) {
@@ -519,7 +538,44 @@ function nowSlotTime(times) {
   times.forEach(t => { const [h, mi] = String(t).split(':').map(Number); if (h * 60 + mi <= m) pick = t; });
   return pick;
 }
+// ===== いまの時間だけ表示（前30分〜1時間後）。目が悪い人向けに、文字も大きくする =====
+let focusMode = true;   // 初期は「いまだけ表示」
+function isFocusActive() { return focusMode && viewMode === 'day' && offset === 0; }
+function toMin_(t) { const [h, m] = String(t).split(':').map(Number); return h * 60 + m; }
+function focusTimes(times) {
+  if (!times.length) return times;
+  const n = new Date(), nowM = n.getHours() * 60 + n.getMinutes();
+  const from = nowM - 30, to = nowM + 60;
+  const picked = times.filter((t, i) => {
+    const st = toMin_(t);
+    const en = i + 1 < times.length ? toMin_(times[i + 1]) : st + 30;
+    return en > from && st <= to;
+  });
+  if (picked.length) return picked;
+  // 受付時間の前なら最初の4枠、後なら最後の4枠
+  return toMin_(times[0]) > nowM ? times.slice(0, 4) : times.slice(-4);
+}
+function updateFocusBtn() {
+  const b = document.getElementById('btnFocus');
+  if (b) b.textContent = isFocusActive() ? '📅 1日表示' : '🔍 いまだけ';
+}
+function toggleFocus() {
+  if (isFocusActive()) { focusMode = false; renderDay(getDayDate(0)); window.scrollTo(0, 0); scrollToNow(); return; }
+  focusMode = true;
+  if (viewMode !== 'day' || offset !== 0) { switchView('day'); return; }
+  renderDay(getDayDate(0)); window.scrollTo(0, 0);
+}
+let lastFocusKey = '';
+setInterval(() => {   // 時間が進んだら、更新を待たずに表示する枠をずらす（通信はしない）
+  if (!isAdmin || !isFocusActive() || document.hidden) return;
+  if (document.querySelector('.modal-overlay.open') || document.querySelector('.admin-booking-panel.open')) return;
+  const a = document.activeElement;
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+  const key = focusTimes(generateTimes()).join(',');
+  if (key !== lastFocusKey) { lastFocusKey = key; renderDay(getDayDate(0)); }
+}, 60 * 1000);
 function scrollToNow() {
+  if (isFocusActive()) { window.scrollTo(0, 0); lastAutoY = window.scrollY; return; }
   if (offset !== 0) return;                       // 今日を含む画面だけ
   const times = generateTimes();
   const row = document.querySelector('[data-time="' + nowSlotTime(times) + '"]');
@@ -679,11 +735,17 @@ function renderWeek(dates) {
 }
 
 function renderDay(date) {
-  const times     = generateTimes();
+  const allTimes  = generateTimes();
+  const focus     = isFocusActive();
+  const times     = focus ? focusTimes(allTimes) : allTimes;
   const ds        = formatDate(date);
   const dateLabel = `${date.getMonth()+1}月${date.getDate()}日（${DAY_NAMES[date.getDay()]}）`;
-  let html = `<div class="day-wrap">
-    <div style="padding:4px 2px 8px;font-size:13px;font-weight:700;color:var(--sub)">${dateLabel}</div>
+  updateFocusBtn();
+  const head = focus
+    ? `<div class="focus-bar"><div class="fb-label">🔍 いまの時間だけ表示<small>${times[0]}〜${calcEndTime(times[times.length-1])}</small></div><button onclick="toggleFocus()">📅 1日ぜんぶ表示</button></div>`
+    : `<div style="padding:4px 2px 8px;font-size:13px;font-weight:700;color:var(--sub)">${dateLabel}</div>`;
+  let html = `<div class="day-wrap${focus ? ' focus' : ''}">
+    ${head}
     <div class="day-timeline">
       <div class="timeline-row" style="min-height:30px;background:#f7faf9"><div class="tl-time"></div>
         <div class="tl-cols"><div class="tl-col tl-colhead">🩹 施術</div><div class="tl-col tl-colhead">💪 トレーニング</div><div class="tl-col tl-colhead">🫧 酸素ルーム</div></div></div>`;
